@@ -24,7 +24,7 @@ const STORAGE_KEY_MODEL = "nutrilens_gemini_model_v1";
 const state = {
   visionMode: "on-device",
   geminiApiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
   deferredInstallPrompt: null,
   labelMap: {},
   dailyValues: DAILY_VALUES_DEFAULT,
@@ -189,7 +189,7 @@ function registerServiceWorker() {
 function loadGeminiSettings() {
   try {
     state.geminiApiKey = localStorage.getItem(STORAGE_KEY_GEMINI) || "";
-    state.geminiModel = localStorage.getItem(STORAGE_KEY_MODEL) || "gemini-2.5-flash";
+    state.geminiModel = localStorage.getItem(STORAGE_KEY_MODEL) || "gemini-3.5-flash-lite";
   } catch {
     state.geminiApiKey = "";
   }
@@ -234,7 +234,7 @@ function showKeyFeedback(text, isOk) {
 
 async function saveAndVerifyGeminiKey() {
   const key = el.geminiKeyInput.value.trim();
-  const model = el.geminiModelSelect.value || "gemini-2.5-flash";
+  const model = el.geminiModelSelect.value || "gemini-3.5-flash-lite";
 
   if (!key) {
     showKeyFeedback("Please paste your Gemini API key from Google AI Studio.", false);
@@ -556,7 +556,7 @@ async function analyzeImageSrc(src, options = {}) {
         headers,
         body: JSON.stringify({
           imageBase64: src,
-          model: state.geminiModel || "gemini-2.5-flash"
+          model: state.geminiModel || "gemini-3.5-flash-lite"
         })
       });
       const data = await res.json().catch(() => ({}));

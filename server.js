@@ -112,6 +112,7 @@ app.get("/api/foods", (_req, res) => {
 });
 
 const ALLOWED_GEMINI_MODELS = new Set([
+  "gemini-3.5-flash-lite",
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
   "gemini-2.0-flash"
@@ -126,7 +127,7 @@ function resolveGeminiApiKey(req) {
 
 function resolveGeminiModel(requested) {
   const m = String(requested || "").trim();
-  return ALLOWED_GEMINI_MODELS.has(m) ? m : "gemini-2.5-flash";
+  return ALLOWED_GEMINI_MODELS.has(m) ? m : "gemini-3.5-flash-lite";
 }
 
 /**
