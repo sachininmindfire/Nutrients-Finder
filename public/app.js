@@ -18,9 +18,14 @@ const DAILY_VALUES_DEFAULT = {
 
 const STORAGE_KEY_LOG = "nutrilens_daily_log_v1";
 const STORAGE_KEY_GOAL = "nutrilens_calorie_goal_v1";
+const STORAGE_KEY_GEMINI = "nutrilens_gemini_key_v1";
+const STORAGE_KEY_MODEL = "nutrilens_gemini_model_v1";
 
 const state = {
   visionMode: "on-device",
+  geminiApiKey: "",
+  geminiModel: "gemini-2.5-flash",
+  deferredInstallPrompt: null,
   labelMap: {},
   dailyValues: DAILY_VALUES_DEFAULT,
   allFoods: [],
@@ -43,8 +48,22 @@ const el = {
   visionStatusText: document.getElementById("vision-status-text"),
   searchInput: document.getElementById("food-search-input"),
   searchResults: document.getElementById("search-results"),
+  installAppBtn: document.getElementById("install-app-btn"),
+  aiKeyBtn: document.getElementById("ai-key-btn"),
+  aiKeyDot: document.getElementById("ai-key-dot"),
+  aiKeyBtnLabel: document.getElementById("ai-key-btn-label"),
   logJumpBtn: document.getElementById("log-jump-btn"),
   logCountBadge: document.getElementById("log-count-badge"),
+
+  aiModalBackdrop: document.getElementById("ai-modal-backdrop"),
+  aiModalClose: document.getElementById("ai-modal-close"),
+  geminiKeyInput: document.getElementById("gemini-key-input"),
+  toggleKeyVisibility: document.getElementById("toggle-key-visibility"),
+  geminiModelSelect: document.getElementById("gemini-model-select"),
+  aiKeyFeedback: document.getElementById("ai-key-feedback"),
+  removeKeyBtn: document.getElementById("remove-key-btn"),
+  cancelKeyBtn: document.getElementById("cancel-key-btn"),
+  saveKeyBtn: document.getElementById("save-key-btn"),
 
   dropZone: document.getElementById("drop-zone"),
   stageEmpty: document.getElementById("stage-empty"),
@@ -94,6 +113,8 @@ const el = {
   statSugar: document.getElementById("stat-sugar"),
   dvSugar: document.getElementById("dv-sugar"),
 
+  detectedItemsBox: document.getElementById("detected-items-box"),
+  detectedItemsList: document.getElementById("detected-items-list"),
   highlightsRow: document.getElementById("highlights-row"),
   nutritionTip: document.getElementById("nutrition-tip"),
   microGrid: document.getElementById("micro-grid"),
@@ -120,8 +141,11 @@ const el = {
 // ── Init ─────────────────────────────────────────────────────
 async function init() {
   loadPersistedLog();
+  loadGeminiSettings();
   renderDailyLog();
+  updateAiKeyUi();
   bindEvents();
+  registerServiceWorker();
 
   try {
     const [cfgRes, foodsRes] = await Promise.all([
@@ -135,10 +159,7 @@ async function init() {
       state.dailyValues = cfg.dailyValues || DAILY_VALUES_DEFAULT;
       const countEl = document.getElementById("welcome-food-count");
       if (countEl && cfg.foodCount) countEl.textContent = String(cfg.foodCount);
-      setStatus(
-        state.visionMode === "gemini" ? "Smart Vision ready" : "On-device camera ready",
-        false
-      );
+      updateAiKeyUi();
     }
     if (foodsRes.ok) {
       const data = await foodsRes.json();
@@ -147,6 +168,121 @@ async function init() {
   } catch {
     setStatus("Ready to scan", false);
   }
+}
+
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    el.installAppBtn?.classList.remove("hidden");
+  });
+  window.addEventListener("appinstalled", () => {
+    state.deferredInstallPrompt = null;
+    el.installAppBtn?.classList.add("hidden");
+    showToast("NutriLens installed on your device!");
+  });
+}
+
+function loadGeminiSettings() {
+  try {
+    state.geminiApiKey = localStorage.getItem(STORAGE_KEY_GEMINI) || "";
+    state.geminiModel = localStorage.getItem(STORAGE_KEY_MODEL) || "gemini-2.5-flash";
+  } catch {
+    state.geminiApiKey = "";
+  }
+}
+
+function hasGeminiKey() {
+  return Boolean(state.geminiApiKey || state.visionMode === "gemini");
+}
+
+function updateAiKeyUi() {
+  const active = hasGeminiKey();
+  el.aiKeyDot?.classList.toggle("active", active);
+  if (el.aiKeyBtnLabel) {
+    el.aiKeyBtnLabel.textContent = active ? "AI Active" : "AI Key";
+  }
+  setStatus(
+    active ? "Gemini AI Vision ready" : "Add AI Key for best accuracy",
+    false
+  );
+}
+
+function openAiModal() {
+  el.geminiKeyInput.value = state.geminiApiKey;
+  el.geminiModelSelect.value = state.geminiModel;
+  el.aiKeyFeedback.classList.add("hidden");
+  el.removeKeyBtn.classList.toggle("hidden", !state.geminiApiKey);
+  el.geminiKeyInput.type = "password";
+  el.toggleKeyVisibility.textContent = "Show";
+  el.aiModalBackdrop.classList.remove("hidden");
+  setTimeout(() => el.geminiKeyInput.focus(), 50);
+}
+
+function closeAiModal() {
+  el.aiModalBackdrop.classList.add("hidden");
+}
+
+function showKeyFeedback(text, isOk) {
+  el.aiKeyFeedback.textContent = text;
+  el.aiKeyFeedback.classList.remove("hidden", "ok", "err");
+  el.aiKeyFeedback.classList.add(isOk ? "ok" : "err");
+}
+
+async function saveAndVerifyGeminiKey() {
+  const key = el.geminiKeyInput.value.trim();
+  const model = el.geminiModelSelect.value || "gemini-2.5-flash";
+
+  if (!key) {
+    showKeyFeedback("Please paste your Gemini API key from Google AI Studio.", false);
+    return;
+  }
+
+  el.saveKeyBtn.disabled = true;
+  el.saveKeyBtn.textContent = "Verifying…";
+
+  try {
+    const res = await fetch("/api/verify-key", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": key
+      },
+      body: JSON.stringify({ model })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (res.ok && data.ok) {
+      state.geminiApiKey = key;
+      state.geminiModel = model;
+      localStorage.setItem(STORAGE_KEY_GEMINI, key);
+      localStorage.setItem(STORAGE_KEY_MODEL, model);
+      updateAiKeyUi();
+      showKeyFeedback(`Connected to ${model}!`, true);
+      showToast("Gemini AI Vision enabled");
+      setTimeout(closeAiModal, 650);
+    } else {
+      showKeyFeedback(data.error || "Invalid Gemini API key.", false);
+    }
+  } catch (err) {
+    showKeyFeedback(`Could not verify key: ${err.message}`, false);
+  } finally {
+    el.saveKeyBtn.disabled = false;
+    el.saveKeyBtn.textContent = "Save & Verify";
+  }
+}
+
+function removeGeminiKey() {
+  state.geminiApiKey = "";
+  localStorage.removeItem(STORAGE_KEY_GEMINI);
+  el.geminiKeyInput.value = "";
+  el.removeKeyBtn.classList.add("hidden");
+  updateAiKeyUi();
+  showToast("Gemini API key removed from this device");
+  closeAiModal();
 }
 
 function setStatus(text, busy = false) {
@@ -159,11 +295,33 @@ function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add("hidden"), 2600);
+  toastTimer = setTimeout(() => el.toast.classList.add("hidden"), 2800);
 }
 
 // ── Event Binding ────────────────────────────────────────────
 function bindEvents() {
+  el.installAppBtn?.addEventListener("click", async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    el.installAppBtn.classList.add("hidden");
+  });
+
+  el.aiKeyBtn?.addEventListener("click", openAiModal);
+  el.aiModalClose?.addEventListener("click", closeAiModal);
+  el.cancelKeyBtn?.addEventListener("click", closeAiModal);
+  el.saveKeyBtn?.addEventListener("click", saveAndVerifyGeminiKey);
+  el.removeKeyBtn?.addEventListener("click", removeGeminiKey);
+  el.aiModalBackdrop?.addEventListener("click", (e) => {
+    if (e.target === el.aiModalBackdrop) closeAiModal();
+  });
+  el.toggleKeyVisibility?.addEventListener("click", () => {
+    const isPwd = el.geminiKeyInput.type === "password";
+    el.geminiKeyInput.type = isPwd ? "text" : "password";
+    el.toggleKeyVisibility.textContent = isPwd ? "Hide" : "Show";
+  });
+
   el.openCameraBtn.addEventListener("click", () => startCamera());
   el.closeCameraBtn.addEventListener("click", () => stopCamera());
   el.flipCameraBtn.addEventListener("click", async () => {
@@ -340,14 +498,33 @@ function captureFromCamera() {
   analyzeImageSrc(dataUrl);
 }
 
+function compressDataUrl(dataUrl, maxDim = 1024, quality = 0.84) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round((img.naturalWidth || 1) * ratio));
+      const h = Math.max(1, Math.round((img.naturalHeight || 1) * ratio));
+      el.captureCanvas.width = w;
+      el.captureCanvas.height = h;
+      const ctx = el.captureCanvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(el.captureCanvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function handleImageFile(file) {
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     const rawDataUrl = reader.result;
     if (typeof rawDataUrl !== "string") return;
     stopCamera();
-    showPreview(rawDataUrl);
-    analyzeImageSrc(rawDataUrl);
+    const optimized = await compressDataUrl(rawDataUrl, 1024, 0.84);
+    showPreview(optimized);
+    analyzeImageSrc(optimized);
   };
   reader.readAsDataURL(file);
 }
@@ -367,27 +544,51 @@ async function analyzeImageSrc(src, options = {}) {
   setStatus("Analyzing photo…", true);
 
   try {
-    // 1. Try server-side Smart Vision if enabled and source is a data URL
-    if (state.visionMode === "gemini" && src.startsWith("data:image/")) {
+    // 1. Use Gemini Vision whenever user API key (or server key) is configured
+    if (hasGeminiKey() && src.startsWith("data:image/")) {
+      el.scanLabel.textContent = "Analyzing with Gemini AI…";
+      const headers = { "Content-Type": "application/json" };
+      if (state.geminiApiKey) {
+        headers["x-gemini-api-key"] = state.geminiApiKey;
+      }
       const res = await fetch("/api/analyze", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: src })
+        headers,
+        body: JSON.stringify({
+          imageBase64: src,
+          model: state.geminiModel || "gemini-2.5-flash"
+        })
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.mode === "gemini" && data.food) {
-          const candidates = [
-            { label: data.food.name, food: data.food, confidence: data.confidence },
-            ...(data.alternates || []).map((name) => ({
-              label: name,
-              food: matchClientFood(name),
-              confidence: null
-            })).filter((c) => c.food)
-          ];
-          applyIdentifiedFood(data.food, data.confidence, candidates);
-          return;
-        }
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data.mode === "gemini-error") {
+        const msg = data.error || "Gemini AI could not analyze this photo.";
+        showToast(msg);
+        setStatus("AI error — check key", false);
+        el.cameraError.textContent = msg;
+        el.cameraError.classList.remove("hidden");
+        return;
+      }
+
+      if (data.mode === "gemini" && data.isFood === false) {
+        const msg = data.message || "No food or drink detected in this photo.";
+        showToast(msg);
+        setStatus("No food detected", false);
+        el.matchesRow.classList.add("hidden");
+        return;
+      }
+
+      if (data.mode === "gemini" && data.food) {
+        const candidates = [
+          { label: data.food.name, food: data.food, confidence: data.confidence },
+          ...(data.alternates || []).map((name) => ({
+            label: name,
+            food: matchClientFood(name),
+            confidence: null
+          })).filter((c) => c.food)
+        ];
+        applyIdentifiedFood(data.food, data.confidence, candidates);
+        return;
       }
     }
 
@@ -408,7 +609,7 @@ async function analyzeImageSrc(src, options = {}) {
       }
     }
 
-    // 3. On-device MobileNet classification
+    // 3. On-device MobileNet fallback (prompt user gently to add AI Key for meals/accuracy)
     el.scanLabel.textContent = "Running on-device recognition…";
     const predictions = await classifyWithMobileNet(el.previewImage);
 
@@ -434,19 +635,19 @@ async function analyzeImageSrc(src, options = {}) {
     if (mappedCandidates.length > 0) {
       const best = mappedCandidates[0];
       applyIdentifiedFood(best.food, best.confidence, mappedCandidates.slice(0, 3));
+      showToast("Tip: Tap AI Key above to enable Gemini Vision for much higher accuracy");
       return;
     }
 
-    // No exact food class matched from MobileNet — gracefully prompt search
     const topLabel = predictions[0]?.className?.split(",")[0] || "this item";
     el.matchesRow.classList.add("hidden");
-    showToast(`Detected "${topLabel}" — pick or search the food below`);
+    showToast(`Add your Gemini AI Key for accurate detection (saw "${topLabel}")`);
     el.searchInput.value = topLabel;
     runFoodSearch(topLabel);
-    setStatus("Pick a match from search", false);
+    setStatus("Tap AI Key or search food", false);
   } catch (err) {
     console.warn("Analysis fallback:", err);
-    showToast("Could not auto-identify photo. Try searching the food name above.");
+    showToast("Could not auto-identify photo. Tap AI Key to enable Gemini Vision.");
     setStatus("Ready to search", false);
   } finally {
     el.scanOverlay.classList.add("hidden");
@@ -647,6 +848,15 @@ function renderActiveNutrition() {
 
   el.segFat.style.strokeDasharray = `${fLen} ${circumference}`;
   el.segFat.style.strokeDashoffset = `${-(cLen + pLen)}`;
+
+  // Multi-item plate breakdown (from Gemini AI)
+  const plateItems = Array.isArray(food.items) ? food.items.filter(Boolean) : [];
+  if (el.detectedItemsBox && el.detectedItemsList) {
+    el.detectedItemsBox.classList.toggle("hidden", plateItems.length === 0);
+    el.detectedItemsList.innerHTML = plateItems
+      .map((item) => `<span class="plate-item-chip">${escapeHtml(item)}</span>`)
+      .join("");
+  }
 
   // Highlights & Tip
   el.highlightsRow.innerHTML = (food.highlights || [])
