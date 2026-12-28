@@ -541,6 +541,8 @@ function showPreview(src) {
 async function analyzeImageSrc(src, options = {}) {
   el.scanOverlay.classList.remove("hidden");
   el.scanLabel.textContent = "Identifying food item…";
+  el.cameraError.classList.add("hidden");
+  el.matchesRow.classList.add("hidden");
   setStatus("Analyzing photo…", true);
 
   try {

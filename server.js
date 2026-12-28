@@ -238,45 +238,84 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
   "tip": "1 short practical nutrition tip."
 }`;
 
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType,
-                  data: rawData
-                }
-              }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json"
-        }
-      })
-    });
+  const fallbackOrder = [
+    model,
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash"
+  ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
-    if (!response.ok) {
+  let lastErrorMsg = "All Gemini models are currently busy. Please try again shortly.";
+  let lastStatus = 503;
+  let usedModel = model;
+
+  try {
+    let payload = null;
+
+    for (let i = 0; i < fallbackOrder.length; i++) {
+      const candidateModel = fallbackOrder[i];
+      usedModel = candidateModel;
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${candidateModel}:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`;
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(22000),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inlineData: {
+                    mimeType,
+                    data: rawData
+                  }
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
+        })
+      });
+
+      if (response.ok) {
+        payload = await response.json();
+        break;
+      }
+
       const errData = await response.json().catch(() => ({}));
       const errMsg = errData?.error?.message || `Gemini API returned HTTP ${response.status}`;
-      return res.status(response.status === 429 ? 429 : 400).json({
+      lastErrorMsg = errMsg;
+      lastStatus = response.status;
+
+      // Immediately return on auth/key errors — retrying other models won't fix a bad key
+      if (response.status === 400 || response.status === 401 || response.status === 403) {
+        if (!/high demand|overloaded|unavailable/i.test(errMsg)) {
+          return res.status(400).json({
+            mode: "gemini-error",
+            error: errMsg
+          });
+        }
+      }
+
+      // On 503 / 429 / 404 (high demand, quota, or model unavailable), try next fallback model
+      console.warn(`Model ${candidateModel} returned ${response.status}: ${errMsg}. Trying fallback…`);
+    }
+
+    if (!payload) {
+      return res.status(lastStatus === 429 ? 429 : 503).json({
         mode: "gemini-error",
-        error: errMsg
+        error: lastErrorMsg
       });
     }
 
-    const payload = await response.json();
     const text =
       payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
@@ -285,6 +324,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
       return res.status(200).json({
         mode: "gemini",
         isFood: false,
+        model: usedModel,
         message: "No food or drink was clearly detected in this photo. Try a closer, well-lit shot."
       });
     }
@@ -331,7 +371,8 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
     return res.json({
       mode: "gemini",
       isFood: true,
-      model,
+      model: usedModel,
+      fallbackUsed: usedModel !== model,
       confidence: Number(parsed.confidence) || 0.9,
       alternates: Array.isArray(parsed.alternates) ? parsed.alternates : [],
       food,

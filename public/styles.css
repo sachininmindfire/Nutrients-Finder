@@ -1424,12 +1424,31 @@ h1 {
   }
 
   .search-trigger-wrap {
-    max-width: 150px;
+    max-width: 120px;
+  }
+
+  .btn-ai-key {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
   }
 
   .btn-ai-key span:last-child,
   .btn-install span {
     display: none;
+  }
+
+  .btn-install {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    font-size: 0.84rem;
+    padding: 0 10px;
+    white-space: nowrap;
   }
 }
 
