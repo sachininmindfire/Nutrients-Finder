@@ -112,10 +112,10 @@ app.get("/api/foods", (_req, res) => {
 });
 
 const ALLOWED_GEMINI_MODELS = new Set([
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash"
+  "gemini-3.1-flash-lite"
 ]);
 
 function resolveGeminiApiKey(req) {
@@ -127,7 +127,7 @@ function resolveGeminiApiKey(req) {
 
 function resolveGeminiModel(requested) {
   const m = String(requested || "").trim();
-  return ALLOWED_GEMINI_MODELS.has(m) ? m : "gemini-3.5-flash-lite";
+  return ALLOWED_GEMINI_MODELS.has(m) ? m : "gemini-3.8-flash";
 }
 
 /**
@@ -240,9 +240,10 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
 
   const fallbackOrder = [
     model,
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash"
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite"
   ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   let lastErrorMsg = "All Gemini models are currently busy. Please try again shortly.";
@@ -279,7 +280,6 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
             }
           ],
           generationConfig: {
-            temperature: 0.2,
             responseMimeType: "application/json"
           }
         })

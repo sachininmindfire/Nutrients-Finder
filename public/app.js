@@ -24,7 +24,7 @@ const STORAGE_KEY_MODEL = "nutrilens_gemini_model_v1";
 const state = {
   visionMode: "on-device",
   geminiApiKey: "",
-  geminiModel: "gemini-3.5-flash-lite",
+  geminiModel: "gemini-3.8-flash",
   deferredInstallPrompt: null,
   labelMap: {},
   dailyValues: DAILY_VALUES_DEFAULT,
@@ -186,12 +186,21 @@ function registerServiceWorker() {
   });
 }
 
+const ACTIVE_MODELS = new Set([
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite"
+]);
+
 function loadGeminiSettings() {
   try {
     state.geminiApiKey = localStorage.getItem(STORAGE_KEY_GEMINI) || "";
-    state.geminiModel = localStorage.getItem(STORAGE_KEY_MODEL) || "gemini-3.5-flash-lite";
+    const savedModel = localStorage.getItem(STORAGE_KEY_MODEL) || "gemini-3.8-flash";
+    state.geminiModel = ACTIVE_MODELS.has(savedModel) ? savedModel : "gemini-3.8-flash";
   } catch {
     state.geminiApiKey = "";
+    state.geminiModel = "gemini-3.8-flash";
   }
 }
 
