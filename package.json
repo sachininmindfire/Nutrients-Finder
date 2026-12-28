@@ -1,0 +1,14 @@
+{
+  "name": "nutrilens-food-finder",
+  "version": "1.0.0",
+  "description": "Snap or upload photos of fruits and any food item to identify them and inspect complete nutritional facts.",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

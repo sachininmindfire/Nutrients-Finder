@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriLens — Snap Any Food, Discover Its Nutrients</title>
+  <meta
+    name="description"
+    content="Click or upload a photo of any fruit, vegetable, or meal to instantly identify it and explore its complete calories, macros, vitamins, and minerals."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+  <!-- TensorFlow.js & MobileNet for instant on-device photo identification -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" id="brand-home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <path d="M14 24C14 24 5 18.8 5 11.4C5 7.4 8.2 4 12.1 4C13.3 4 14 4.7 14 4.7C14 4.7 14.7 4 15.9 4C19.8 4 23 7.4 23 11.4C23 18.8 14 24 14 24Z" fill="currentColor" opacity="0.14"/>
+            <path d="M14 22.5V9.5M14 14.5C11.5 14.5 9.2 12.5 9 9.5C11.7 9.7 13.7 11.7 14 14.5ZM14 12.5C16.2 12.5 18.4 10.6 18.6 7.8C16 8 14.2 9.8 14 12.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">NutriLens</span>
+      </a>
+
+      <nav class="header-actions" aria-label="Primary actions">
+        <div class="search-trigger-wrap">
+          <label for="food-search-input" class="sr-only">Search any food item</label>
+          <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <input
+            id="food-search-input"
+            type="search"
+            class="header-search"
+            placeholder="Search any fruit or food…"
+            autocomplete="off"
+          />
+          <div id="search-results" class="search-dropdown hidden" role="listbox" aria-label="Food search results"></div>
+        </div>
+
+        <button type="button" id="log-jump-btn" class="btn-subtle">
+          <span>Daily Log</span>
+          <span id="log-count-badge" class="count-badge">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container main-content">
+    <section class="intro-row">
+      <div>
+        <h1>Identify any food from a photo.</h1>
+        <p class="subtitle">
+          Snap a fruit, vegetable, or meal with your camera or upload an image to reveal calories, macros, vitamins, and daily values.
+        </p>
+      </div>
+      <div class="status-chip" id="vision-status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="vision-status-text">Ready to scan</span>
+      </div>
+    </section>
+
+    <section class="workspace-grid">
+      <!-- Left Column: Camera / Photo Viewfinder -->
+      <div class="capture-column">
+        <div class="viewfinder-card" id="drop-zone">
+          <div class="viewfinder-stage" id="viewfinder-stage">
+            <!-- Idle state -->
+            <div class="stage-empty" id="stage-empty">
+              <div class="empty-icon-ring" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="32" height="32" fill="none">
+                  <path d="M6 11C6 9.343 7.343 8 9 8H11.2L12.7 5.5H19.3L20.8 8H23C24.657 8 26 9.343 26 11V22C26 23.657 24.657 25 23 25H9C7.343 25 6 23.657 6 22V11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <circle cx="16" cy="16.5" r="4.5" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </div>
+              <p class="empty-title">Click a photo or drop an image</p>
+              <p class="empty-desc">Supports fruits, vegetables, cooked dishes, snacks, and beverages.</p>
+            </div>
+
+            <!-- Live Camera Feed -->
+            <video id="camera-video" class="stage-media hidden" autoplay playsinline muted></video>
+
+            <!-- Captured / Uploaded Preview Image -->
+            <img id="preview-image" class="stage-media hidden" alt="Captured food preview" />
+
+            <!-- Corner Reticle Overlay -->
+            <div class="reticle-frame" id="reticle-frame" aria-hidden="true">
+              <span class="reticle tl"></span>
+              <span class="reticle tr"></span>
+              <span class="reticle bl"></span>
+              <span class="reticle br"></span>
+            </div>
+
+            <!-- Scanning Sweep Animation -->
+            <div class="scan-overlay hidden" id="scan-overlay" aria-live="polite">
+              <div class="scan-line"></div>
+              <div class="scan-label" id="scan-label">Analyzing food item…</div>
+            </div>
+
+            <!-- Live Camera Controls Overlay -->
+            <div class="camera-hud hidden" id="camera-hud">
+              <button type="button" id="flip-camera-btn" class="hud-icon-btn" title="Switch camera" aria-label="Switch camera">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                  <path d="M20 7V12H15M4 17V12H9M6.3 9.3A7 7 0 0 1 18.5 8L20 12M17.7 14.7A7 7 0 0 1 5.5 16L4 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button type="button" id="shutter-btn" class="shutter-btn" aria-label="Take photo">
+                <span class="shutter-inner"></span>
+              </button>
+              <button type="button" id="close-camera-btn" class="hud-icon-btn" title="Close camera" aria-label="Close camera">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                  <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <canvas id="capture-canvas" class="hidden"></canvas>
+
+          <!-- Primary Capture Buttons -->
+          <div class="capture-controls">
+            <button type="button" id="open-camera-btn" class="btn-primary">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+                <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h2L7.8 4h4.4l1.3 2h2A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <circle cx="10" cy="11" r="2.7" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              <span>Open Camera</span>
+            </button>
+
+            <label for="file-upload-input" class="btn-secondary" id="upload-label">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+                <path d="M10 13V4M10 4L6.5 7.5M10 4L13.5 7.5M3.5 14v1.5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Upload Photo</span>
+            </label>
+            <input
+              id="file-upload-input"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              class="sr-only"
+            />
+          </div>
+
+          <p class="camera-error hidden" id="camera-error" role="alert"></p>
+
+          <!-- Alternate Matches Strip -->
+          <div class="matches-row hidden" id="matches-row">
+            <span class="matches-label">Detected matches</span>
+            <div class="matches-chips" id="matches-chips"></div>
+          </div>
+        </div>
+
+        <!-- Quick Try Sample Photos -->
+        <div class="samples-section">
+          <div class="samples-header">
+            <span class="samples-title">Try a sample photo</span>
+            <span class="samples-hint">One tap to analyze</span>
+          </div>
+          <div class="samples-grid" id="samples-grid">
+            <button type="button" class="sample-tile" data-sample-id="apple" data-sample-src="/samples/apple.jpg">
+              <img src="/samples/apple.jpg" alt="Fresh red apple" loading="lazy" />
+              <span>Red Apple</span>
+            </button>
+            <button type="button" class="sample-tile" data-sample-id="banana" data-sample-src="/samples/banana.jpg">
+              <img src="/samples/banana.jpg" alt="Ripe yellow banana" loading="lazy" />
+              <span>Banana</span>
+            </button>
+            <button type="button" class="sample-tile" data-sample-id="avocado" data-sample-src="/samples/avocado.jpg">
+              <img src="/samples/avocado.jpg" alt="Fresh halved avocado" loading="lazy" />
+              <span>Avocado</span>
+            </button>
+            <button type="button" class="sample-tile" data-sample-id="strawberry" data-sample-src="/samples/strawberry.jpg">
+              <img src="/samples/strawberry.jpg" alt="Fresh ripe strawberries" loading="lazy" />
+              <span>Strawberries</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Nutrition Analysis Panel -->
+      <div class="results-column">
+        <article class="nutrition-card" id="nutrition-card" aria-live="polite">
+          <!-- Initial Placeholder Before First Scan -->
+          <div class="results-welcome" id="results-welcome">
+            <p class="welcome-eyebrow">Nutrition Breakdown</p>
+            <h2>Waiting for a food photo</h2>
+            <p>
+              Take a picture, upload from your gallery, or tap one of the sample foods on the left to inspect its complete nutrient profile.
+            </p>
+            <div class="welcome-metrics">
+              <div>
+                <span class="mono-num">15+</span>
+                <span>Nutrients tracked</span>
+              </div>
+              <div>
+                <span class="mono-num" id="welcome-food-count">55+</span>
+                <span>Built-in foods + live lookup</span>
+              </div>
+              <div>
+                <span class="mono-num">%DV</span>
+                <span>Live serving scaler</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Nutrition Details -->
+          <div class="results-body hidden" id="results-body">
+            <div class="food-header">
+              <div>
+                <div class="food-meta-row">
+                  <span class="category-tag" id="food-category">Fruit</span>
+                  <span class="gi-tag" id="food-gi">Low GI</span>
+                  <span class="confidence-tag hidden" id="food-confidence">96% match</span>
+                </div>
+                <h2 id="food-name">Apple</h2>
+                <p class="food-serving-desc" id="food-serving-desc">1 medium apple · 182 g</p>
+              </div>
+              <button type="button" id="add-to-log-btn" class="btn-log">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                  <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                </svg>
+                <span>Add to Log</span>
+              </button>
+            </div>
+
+            <!-- Serving Size Adjuster -->
+            <div class="serving-control">
+              <div class="serving-top">
+                <span class="control-label">Portion weight</span>
+                <div class="preset-group" role="group" aria-label="Serving multipliers">
+                  <button type="button" class="preset-btn" data-mult="0.5">½×</button>
+                  <button type="button" class="preset-btn active" data-mult="1">1×</button>
+                  <button type="button" class="preset-btn" data-mult="1.5">1.5×</button>
+                  <button type="button" class="preset-btn" data-mult="2">2×</button>
+                </div>
+              </div>
+              <div class="slider-row">
+                <input type="range" id="grams-slider" min="15" max="600" step="5" value="182" aria-label="Serving weight in grams" />
+                <div class="grams-badge">
+                  <input type="number" id="grams-input" min="1" max="2000" value="182" aria-label="Custom weight in grams" />
+                  <span>g</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Macro Summary & Donut Ring -->
+            <div class="macro-overview">
+              <div class="donut-wrap">
+                <svg viewBox="0 0 120 120" class="macro-donut" aria-hidden="true">
+                  <circle cx="60" cy="60" r="48" class="donut-track" />
+                  <circle cx="60" cy="60" r="48" class="donut-seg seg-carbs" id="seg-carbs" />
+                  <circle cx="60" cy="60" r="48" class="donut-seg seg-protein" id="seg-protein" />
+                  <circle cx="60" cy="60" r="48" class="donut-seg seg-fat" id="seg-fat" />
+                </svg>
+                <div class="donut-center">
+                  <span class="donut-kcal mono-num" id="stat-calories">95</span>
+                  <span class="donut-unit">kcal</span>
+                </div>
+              </div>
+
+              <div class="macro-list">
+                <div class="macro-item">
+                  <span class="macro-dot dot-carbs"></span>
+                  <span class="macro-name">Carbohydrates</span>
+                  <span class="macro-val mono-num" id="stat-carbs">25.1 g</span>
+                  <span class="macro-pct mono-num" id="dv-carbs">9%</span>
+                </div>
+                <div class="macro-item">
+                  <span class="macro-dot dot-protein"></span>
+                  <span class="macro-name">Protein</span>
+                  <span class="macro-val mono-num" id="stat-protein">0.5 g</span>
+                  <span class="macro-pct mono-num" id="dv-protein">1%</span>
+                </div>
+                <div class="macro-item">
+                  <span class="macro-dot dot-fat"></span>
+                  <span class="macro-name">Total Fat</span>
+                  <span class="macro-val mono-num" id="stat-fat">0.4 g</span>
+                  <span class="macro-pct mono-num" id="dv-fat">1%</span>
+                </div>
+                <div class="macro-item sub-row">
+                  <span class="macro-dot dot-fiber"></span>
+                  <span class="macro-name">Dietary Fiber</span>
+                  <span class="macro-val mono-num" id="stat-fiber">4.4 g</span>
+                  <span class="macro-pct mono-num" id="dv-fiber">16%</span>
+                </div>
+                <div class="macro-item sub-row">
+                  <span class="macro-dot dot-sugar"></span>
+                  <span class="macro-name">Natural Sugars</span>
+                  <span class="macro-val mono-num" id="stat-sugar">18.9 g</span>
+                  <span class="macro-pct mono-num" id="dv-sugar">38%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Highlights & Tip -->
+            <div class="highlights-row" id="highlights-row"></div>
+            <p class="nutrition-tip" id="nutrition-tip"></p>
+
+            <!-- Vitamins & Minerals Breakdown -->
+            <div class="micro-section">
+              <div class="section-subhead">
+                <h3>Vitamins & Minerals</h3>
+                <span>% Daily Value (2,000 kcal)</span>
+              </div>
+              <div class="micro-grid" id="micro-grid"></div>
+            </div>
+
+            <!-- Hydration / Extra Note -->
+            <div class="extra-stats">
+              <div class="extra-pill">
+                <span>Water content</span>
+                <strong class="mono-num" id="stat-water">86%</strong>
+              </div>
+              <div class="extra-pill">
+                <span>Saturated fat</span>
+                <strong class="mono-num" id="stat-satfat">0.1 g</strong>
+              </div>
+              <div class="extra-pill">
+                <span>Sodium</span>
+                <strong class="mono-num" id="stat-sodium">2 mg</strong>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Daily Nutrition Log Section -->
+    <section class="daily-log-section" id="daily-log-section">
+      <div class="log-header">
+        <div>
+          <h2>Today's Nutrition Log</h2>
+          <p class="log-sub">Track everything you scan throughout the day.</p>
+        </div>
+        <div class="goal-control">
+          <label for="calorie-goal-input">Daily goal</label>
+          <input type="number" id="calorie-goal-input" min="1000" max="5000" step="50" value="2000" />
+          <span>kcal</span>
+          <button type="button" id="clear-log-btn" class="btn-text-danger hidden">Clear all</button>
+        </div>
+      </div>
+
+      <div class="log-summary-grid">
+        <div class="log-kcal-card">
+          <div class="log-kcal-top">
+            <span class="mono-num log-kcal-num" id="log-total-kcal">0</span>
+            <span class="log-kcal-denom">/ <span id="log-goal-display">2,000</span> kcal</span>
+          </div>
+          <div class="goal-bar-track">
+            <div class="goal-bar-fill" id="goal-bar-fill" style="width: 0%"></div>
+          </div>
+          <span class="log-kcal-rem" id="log-kcal-remaining">2,000 kcal remaining</span>
+        </div>
+
+        <div class="log-macro-totals">
+          <div class="total-stat">
+            <span class="total-label">Protein</span>
+            <strong class="mono-num" id="log-total-protein">0 g</strong>
+          </div>
+          <div class="total-stat">
+            <span class="total-label">Carbs</span>
+            <strong class="mono-num" id="log-total-carbs">0 g</strong>
+          </div>
+          <div class="total-stat">
+            <span class="total-label">Fat</span>
+            <strong class="mono-num" id="log-total-fat">0 g</strong>
+          </div>
+          <div class="total-stat">
+            <span class="total-label">Fiber</span>
+            <strong class="mono-num" id="log-total-fiber">0 g</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="log-items-list" id="log-items-list">
+        <p class="log-empty">No items logged yet. Scan a food item and click <strong>Add to Log</strong> to start tracking.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
